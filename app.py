@@ -1,6 +1,6 @@
-import streamlit as st
-import pandas as pd
 import io
+import pandas as pd
+import streamlit as st
 
 st.set_page_config(
     page_title="UGM - Lazada & Shopee Combined Report",
@@ -202,7 +202,7 @@ shopee_file = st.sidebar.file_uploader(
 )
 
 st.sidebar.markdown("---")
-st.sidebar.header("🕒 Chronological Order & File Name")
+st.sidebar.header("🕒 Chronological Order")
 
 sort_choice = st.sidebar.radio(
     "Sort Transactions Chronologically",
@@ -210,11 +210,6 @@ sort_choice = st.sidebar.radio(
     index=0,
 )
 is_ascending = sort_choice == "Oldest to Newest"
-
-date_range_input = st.sidebar.text_input(
-    "Date Range for Output File",
-    value="nov9-nov13-2026",
-).strip() or "date-range"
 
 if lazada_file and shopee_file:
     laz_c_raw, laz_e_raw, _ = read_platform_report(lazada_file, "Lazada")
@@ -226,9 +221,58 @@ if lazada_file and shopee_file:
     laz_e = normalize_table(laz_e_raw, "Lazada", is_escrow=True)
     shp_e = normalize_table(shp_e_raw, "Shopee", is_escrow=True)
 
+    raw_cleared = pd.concat([laz_c, shp_c], ignore_index=True)
+    raw_escrow = pd.concat([laz_e, shp_e], ignore_index=True)
+
+    all_dates = pd.concat([raw_cleared["_sort_dt"], raw_escrow["_sort_dt"]]).dropna()
+
+    st.sidebar.markdown("---")
+    st.sidebar.header("📅 Date Range & Output Label")
+
+    if not all_dates.empty:
+        min_d = all_dates.min().date()
+        max_d = all_dates.max().date()
+
+        selected_range = st.sidebar.date_input(
+            "Select Date Range to Include",
+            value=(min_d, max_d),
+            min_value=min_d,
+            max_value=max_d,
+        )
+
+        if isinstance(selected_range, tuple) and len(selected_range) == 2:
+            s_date, e_date = selected_range
+        elif isinstance(selected_range, tuple) and len(selected_range) == 1:
+            s_date = e_date = selected_range[0]
+        else:
+            s_date, e_date = min_d, max_d
+
+        start_ts = pd.Timestamp(s_date)
+        end_ts = pd.Timestamp(e_date).replace(hour=23, minute=59, second=59)
+
+        def filter_by_date(df):
+            has_dt = df["_sort_dt"].notna()
+            in_range = (df["_sort_dt"] >= start_ts) & (df["_sort_dt"] <= end_ts)
+            return df[(~has_dt) | in_range].copy()
+
+        filtered_cleared = filter_by_date(raw_cleared)
+        filtered_escrow = filter_by_date(raw_escrow)
+
+        start_str = s_date.strftime("%b%d").lower()
+        end_str = e_date.strftime("%b%d-%Y").lower()
+        auto_date_tag = f"{start_str}-{end_str}"
+    else:
+        filtered_cleared = raw_cleared.copy()
+        filtered_escrow = raw_escrow.copy()
+        auto_date_tag = "undated"
+
+    date_range_input = (
+        st.sidebar.text_input("Output File Date Range", value=auto_date_tag).strip()
+        or auto_date_tag
+    )
+
     combined_cleared = (
-        pd.concat([laz_c, shp_c], ignore_index=True)
-        .sort_values(
+        filtered_cleared.sort_values(
             by=["_sort_dt", "Platform", "Order ID"],
             ascending=[is_ascending, True, True],
             na_position="last",
@@ -237,8 +281,7 @@ if lazada_file and shopee_file:
     )
 
     combined_escrow = (
-        pd.concat([laz_e, shp_e], ignore_index=True)
-        .sort_values(
+        filtered_escrow.sort_values(
             by=["_sort_dt", "Platform", "Order ID"],
             ascending=[is_ascending, True, True],
             na_position="last",
