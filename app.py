@@ -370,5 +370,3 @@ if lazada_file and shopee_file:
 else:
     st.info("👈 Upload both cleaned Lazada and Shopee reports in the sidebar to generate the combined report.")
 ```[cite: 4]
-
-Tip: if you use the **Copy** button in the top-right corner of the code block rather than dragging with your mouse, it's much less likely to drop characters or split a string mid-line.
