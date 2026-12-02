@@ -40,7 +40,7 @@ st.markdown(
     """
     <div class="main-header">
         <h1>🌿 Lazada & Shopee Combined Settlement Report</h1>
-        <p>Chronological Multi-Channel Cleared & Escrow Funds Report Ready for Checking</p>
+        <p>Chronological Multi-Channel Cleared & Escrow Funds Report</p>
     </div>
     """,
     unsafe_allow_html=True,
@@ -70,7 +70,7 @@ def _clean_text(val, default="N/A"):
 
 
 def read_platform_report(uploaded_file, default_platform):
-    """Reads cleared settlements and escrow sheets from a cleaned Lazada or Shopee report."""
+    """Reads cleared and escrow sheets from a Lazada or Shopee report."""
     xls = pd.ExcelFile(uploaded_file)
     sheet_names = xls.sheet_names
 
@@ -97,14 +97,13 @@ def read_platform_report(uploaded_file, default_platform):
 
 
 def normalize_table(df, platform_label, is_escrow=False):
-    """Normalizes columns, formats values, and prepares timestamps for chronological sorting."""
+    """Normalizes columns, enforces fallbacks, and prepares timestamps for sorting."""
     if df is None or df.empty:
         return pd.DataFrame(columns=REQUIRED_COLS + ["_sort_dt"])
 
     out = df.copy()
     out.columns = [str(c).strip() for c in out.columns]
 
-    # Remove any prior summary total rows if re-uploading an exported sheet
     out = out[out["Order ID"].notna()].copy()
     out["Order ID"] = out["Order ID"].astype(str).str.strip()
     out = out[~out["Order ID"].str.upper().str.startswith("TOTAL")].copy()
@@ -179,7 +178,7 @@ def normalize_table(df, platform_label, is_escrow=False):
 
 
 def build_excel_export(cleared_df, escrow_df):
-    """Creates a clean Excel file with totals rows and formatted currency columns."""
+    """Creates an Excel workbook with Combined Cleared Settlements and Combined Pending Escrow tabs."""
     buffer = io.BytesIO()
 
     def with_totals(df, label):
@@ -196,11 +195,11 @@ def build_excel_export(cleared_df, escrow_df):
         return pd.concat([display_df, pd.DataFrame([totals_row])], ignore_index=True)
 
     cleared_out = with_totals(cleared_df, "CLEARED")
-    escrow_out = with_totals(escrow_df, "ESCROW FUNDS")
+    escrow_out = with_totals(escrow_df, "ESCROW")
 
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
         cleared_out.to_excel(writer, sheet_name="Combined Cleared Settlements", index=False)
-        escrow_out.to_excel(writer, sheet_name="Escrow Funds", index=False)
+        escrow_out.to_excel(writer, sheet_name="Combined Pending Escrow", index=False)
 
         for sheet_name in writer.sheets:
             ws = writer.sheets[sheet_name]
@@ -219,16 +218,16 @@ def build_excel_export(cleared_df, escrow_df):
 
 
 # Sidebar Controls
-st.sidebar.header("📁 Upload Cleaned Platform Reports")
+st.sidebar.header("📁 Upload Platform Reports")
 lazada_file = st.sidebar.file_uploader(
-    "1. Upload Cleaned Lazada Report (.xlsx)",
+    "1. Upload Lazada Report (.xlsx)",
     type=["xlsx"],
-    key="laz_comb_green",
+    key="laz_comb_app",
 )
 shopee_file = st.sidebar.file_uploader(
-    "2. Upload Cleaned Shopee Report (.xlsx)",
+    "2. Upload Shopee Report (.xlsx)",
     type=["xlsx"],
-    key="shp_comb_green",
+    key="shp_comb_app",
 )
 
 st.sidebar.markdown("---")
@@ -294,7 +293,7 @@ if lazada_file and shopee_file:
     else:
         filtered_cleared = raw_cleared.copy()
         filtered_escrow = raw_escrow.copy()
-        auto_date_tag = "undated"
+        auto_date_tag = "nov09-nov13-2026"
 
     date_range_input = (
         st.sidebar.text_input("Output File Date Range", value=auto_date_tag).strip()
@@ -319,28 +318,30 @@ if lazada_file and shopee_file:
         .reset_index(drop=True)
     )
 
-    # Summary Metrics
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Cleared Orders", len(combined_cleared))
     m2.metric("Cleared Gross Sales", f"₱{combined_cleared['Gross Sales'].sum():,.2f}")
-    m3.metric("Discounts & Charges", f"₱{combined_cleared['Discounts & Platform Charges'].sum():,.2f}")
+    m3.metric(
+        "Discounts & Platform Charges",
+        f"₱{combined_cleared['Discounts & Platform Charges'].sum():,.2f}",
+    )
     m4.metric("Funds Release", f"₱{combined_cleared['Funds Release'].sum():,.2f}")
 
     e1, e2 = st.columns(2)
-    e1.metric("Escrow Orders (On Hold)", len(combined_escrow))
-    e2.metric("Escrow Gross Sales (On Hold)", f"₱{combined_escrow['Gross Sales'].sum():,.2f}")
+    e1.metric("Escrow Orders", len(combined_escrow))
+    e2.metric("Escrow Gross Sales", f"₱{combined_escrow['Gross Sales'].sum():,.2f}")
 
     st.markdown("---")
 
     tab1, tab2 = st.tabs(
         [
-            f"📋 Combined Cleared Report ({len(combined_cleared)})",
-            f"🔒 Escrow Funds ({len(combined_escrow)})",
+            f"📋 Combined Cleared Settlements ({len(combined_cleared)})",
+            f"🔒 Combined Pending Escrow ({len(combined_escrow)})",
         ]
     )
 
     with tab1:
-        st.subheader("Combined Cleared Transactions (Chronological)")
+        st.subheader("Combined Cleared Settlements (Chronological)")
         st.dataframe(combined_cleared[REQUIRED_COLS], use_container_width=True, hide_index=True)
         st.success(
             f"**Cleared Totals:** Orders: **{len(combined_cleared)}** | "
@@ -350,10 +351,10 @@ if lazada_file and shopee_file:
         )
 
     with tab2:
-        st.subheader("Escrow Funds — Transactions Still on Hold (Chronological)")
+        st.subheader("Combined Pending Escrow (Chronological)")
         st.dataframe(combined_escrow[REQUIRED_COLS], use_container_width=True, hide_index=True)
         st.warning(
-            f"**Escrow Totals:** Orders on Hold: **{len(combined_escrow)}** | "
+            f"**Escrow Totals:** Orders: **{len(combined_escrow)}** | "
             f"Escrow Gross Sales: **₱{combined_escrow['Gross Sales'].sum():,.2f}**"
         )
 
@@ -368,5 +369,4 @@ if lazada_file and shopee_file:
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
 else:
-    st.info("👈 Upload both cleaned Lazada and Shopee reports in the sidebar to generate the combined report.")
-```[cite: 4]
+    st.info("👈 Upload both Lazada and Shopee reports in the sidebar to generate the combined workbook.")
